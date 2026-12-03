@@ -1,4 +1,11 @@
 # SatyaLedger · ECOLITH Command Centre
+
+## 🌐 Open the live website
+### 👉 **[satyaledger.onrender.com](https://satyaledger.onrender.com)** — main link (Render)
+Backup: **[hemashreems-1126.github.io/satyaledger1](https://hemashreems-1126.github.io/satyaledger1/)** (GitHub Pages)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/hemashreems-1126/satyaledger1)
+
 **Team ECOLITH · Vidyavardhaka College of Engineering (VVCE), Mysuru · SustainIQ 2026 · CE-05 Campus Carbon Ledger**
 
 > A campus carbon ledger that can't be faked — measured every hour, approved by humans, sealed so no one can change it.
@@ -11,7 +18,12 @@ npm test           # 11 checks: energy balance, CO2 formulas, outage, limits, ga
 npm run build      # production files in dist/
 ```
 
-## Publish (one link that opens the website)
+## Deploy on Render (main website)
+1. Click the **Deploy to Render** button above and sign in with GitHub.
+2. Render reads `render.yaml` (static site: `npm install && npm run build`, publish `dist`). Click **Apply / Deploy Blueprint**.
+3. Every push to `main` redeploys automatically.
+
+## Publish on GitHub Pages (backup)
 1. In VS Code: **Source Control → Publish to GitHub → public repository `satyaledger`**.
 2. On GitHub: **Settings → Pages → Source: GitHub Actions**.
 3. Every push to `main` builds and deploys automatically (`.github/workflows/deploy.yml`).

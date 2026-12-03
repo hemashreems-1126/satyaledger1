@@ -1,0 +1,16 @@
+# Render Blueprint: static website (no server needed — all calculations run in the browser)
+services:
+  - type: web
+    name: satyaledger
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    pullRequestPreviewsEnabled: false
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
