@@ -1,4 +1,7 @@
-# Render Blueprint: static website (no server needed — all calculations run in the browser)
+# Render Blueprint — SatyaLedger (Team ECOLITH, VVCE)
+# 1) satyaledger      : the website (static, all calculations in the browser)
+# 2) satyaledger-api  : FastAPI that stores approvals, uploaded files and monthly seals
+# 3) satyaledger-db   : PostgreSQL — tables are append-only (triggers block UPDATE/DELETE), rows SHA-256 chained
 services:
   - type: web
     name: satyaledger
@@ -6,6 +9,9 @@ services:
     buildCommand: npm install && npm run build
     staticPublishPath: ./dist
     pullRequestPreviewsEnabled: false
+    envVars:
+      - key: VITE_API_URL
+        value: https://satyaledger-api.onrender.com
     headers:
       - path: /*
         name: X-Frame-Options
@@ -14,3 +20,24 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+  - type: web
+    name: satyaledger-api
+    runtime: python
+    plan: free
+    rootDir: server
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL
+        fromDatabase:
+          name: satyaledger-db
+          property: connectionString
+databases:
+  - name: satyaledger-db
+    plan: free
+    databaseName: satyaledger
+    user: satyaledger
+    ipAllowList: []

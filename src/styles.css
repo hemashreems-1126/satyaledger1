@@ -214,3 +214,12 @@ dt{color:var(--muted)} dd{margin:0;text-align:right}
 @media (prefers-reduced-motion:reduce){ *{animation:none!important;transition:none!important} }
 
 .note svg{vertical-align:-2px;margin-right:4px}
+
+.pill.db{display:inline-flex;align-items:center;gap:6px;cursor:pointer;background:rgba(255,255,255,.03)}
+.dot{width:8px;height:8px;border-radius:50%;background:#7c8a84;display:inline-block}
+.dot.online{background:var(--save);box-shadow:0 0 8px var(--save)} .dot.waking,.dot.connecting{background:var(--solar);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.3}}
+.dbbox{border:1px solid rgba(61,155,255,.35);background:rgba(61,155,255,.06);border-radius:14px;padding:12px;margin:10px 0;font-size:12px}
+.dbbox b{font-size:13px} .dbbox .mono{display:block;margin-top:4px}
+.kpis::-webkit-scrollbar{height:6px} .kpis::-webkit-scrollbar-thumb{background:rgba(160,220,190,.25);border-radius:6px} .kpis::-webkit-scrollbar-track{background:transparent}
+.kpis{scrollbar-width:thin;scrollbar-color:rgba(160,220,190,.25) transparent}

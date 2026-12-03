@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react'
-import { X, ShieldCheck, ShieldAlert, Upload, Check, XCircle, FileDown, Lock, Info } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { X, ShieldCheck, ShieldAlert, Upload, Check, XCircle, FileDown, Lock, Info, Database } from 'lucide-react'
 import { useApp } from '../store'
 import { useHour, useDay, useYear, NON_ESSENTIAL_KW } from './useData'
 import { DayChart, Gauge, Bar } from './charts'
 import { C } from '../three/Campus'
-import { totals, computeHour, gapMethods, fmtDate, fmtHour, DIESEL_KG_PER_L, TARIFF, DIESEL_PRICE, CEA_ANNUAL_EF, type Options } from '../data/engine'
+import { totals, computeHour, gapMethods, fmtDate, fmtHour, sha256, seriesFromProfile, DIESEL_KG_PER_L, TARIFF, DIESEL_PRICE, CEA_ANNUAL_EF, type Options } from '../data/engine'
 import { hourlyFromMeter, dieselFromLog, applyUpload } from '../data/upload'
+import { api, type DbEvent } from '../data/api'
 
 const fmt = (v: number, d = 0) => (isFinite(v) ? v : 0).toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
 const TITLES: Record<string, [string, string]> = {
@@ -214,7 +215,7 @@ function Chain() {
   const r = sel != null ? ledger[sel] : null
   const banner = st === 'ok' ? ['green', <><ShieldCheck size={16} /> All {ledger.length.toLocaleString('en-IN')} hourly records verified · matches outside seals</>]
     : st === 'broken' ? ['red', <><ShieldAlert size={16} /> Chain broken at {fmtDate(ledger[brokenAt].t)} {fmtHour(ledger[brokenAt].t)} — a sealed number was changed. Every later record is untrusted.</>]
-    : st === 'outsideMismatch' ? ['red', <><ShieldAlert size={16} /> Chain looks valid, but the {new Date(ledger[brokenAt].t).toLocaleString('en-IN', { month: 'long' })} seal does not match the copy held by the auditor → the hashes were rebuilt.</>]
+    : st === 'outsideMismatch' ? ['red', <><ShieldAlert size={16} /> Chain looks valid, but the {new Date(ledger[brokenAt].t).toLocaleString('en-IN', { month: 'long' })} seal does not match the copy stored outside the browser (locked database) → the hashes were rebuilt.</>]
     : st === 'building' ? ['amber', <>Sealing records…</>] : ['amber', <>Records changed since the last check — press Verify</>]
   return <>
     <div className={'status ' + banner[0]}>{banner[1] as any}</div>
@@ -224,6 +225,7 @@ function Chain() {
       <button className="btn" onClick={rebuild} title="Attacker recomputes every fingerprint after the edit">Attacker rebuilds hashes</button>
       <button className="btn ghost" onClick={() => { reset(); setSel(null) }}>Reset</button>
     </div>
+    <DbBox />
     <div className="small">{fmtDate(series.start + showDay * 86400000)} · click a block for its calculation and provenance</div>
     <div className="chain">
       {recs.map(x => {
@@ -250,6 +252,24 @@ function Chain() {
     </div>}
   </>
 }
+function DbBox() {
+  const db = useApp(s => s.db), tryEdit = useApp(s => s.tryDbEdit), connect = useApp(s => s.connectDb), src = useApp(s => s.auditorSource)
+  const h = db.health
+  return <div className="dbbox">
+    {db.status === 'online' && h ? <>
+      <b><Database size={14} style={{ verticalAlign: -2 }} /> Saved in {h.database === 'postgres' ? 'PostgreSQL' : 'SQLite'} · {h.events} rows · {h.chain.ok ? 'chain verified ✓' : `chain broken at row ${h.chain.broken_at}`}</b>
+      <div>Rows are <b>locked by the database</b> — insert only, no update, no delete. Each row carries the SHA-256 of the one before. Monthly seals: {src === 'database' ? 'stored in the database (outside the browser)' : 'browser copy'}.</div>
+      {h.chain.last_hash && <span className="mono">last row hash {h.chain.last_hash.slice(0, 24)}…</span>}
+      <div className="btnrow"><button className="btn red sm" onClick={tryEdit} disabled={!db.lastEventId}>Try to edit a stored row in the database</button></div>
+    </> : <>
+      <b>{db.status === 'offline' ? 'Database not reachable' : 'Connecting to the database…'}</b>
+      <div>{db.message || 'The free server sleeps when idle and takes up to a minute to wake.'} Everything still works in the browser; nothing is saved until it connects.</div>
+      {db.status === 'offline' && <div className="btnrow"><button className="btn sm" onClick={connect}>Retry connection</button></div>}
+    </>}
+    {db.status === 'online' && db.message && <div className="status red" style={{ marginTop: 8 }}>{db.message}</div>}
+  </div>
+}
+
 function Review() {
   const series = useApp(s => s.series), profile = useApp(s => s.profile), base = useApp(s => s.base), tries = useApp(s => s.reviewTry)
   const review = useApp(s => s.review), decisions = useApp(s => s.decisions), setHour = useApp(s => s.setHour)
@@ -274,13 +294,13 @@ function Review() {
     })}
     {ranges.length > 0 && <><h3>Reported as ranges</h3>{ranges.map(([i, r]) => <div className="small" key={i}>{fmtDate(series.start + +i * 3600000)} {fmtHour(series.start + +i * 3600000)} · {fmt(r[0], 1)}–{fmt(r[1], 1)} kWh</div>)}</>}
     {decisions.length > 0 && <><h3>Sealed decisions</h3>
-      <ul className="log">{decisions.slice().reverse().map(d => <li key={d.hash}><b className={d.action}>{d.action}</b> {fmtHour(series.start + d.i * 3600000)} · {d.method} · {fmt(d.value, 1)} kWh · {d.by}<span className="mono">{d.hash.slice(0, 12)}…</span></li>)}</ul></>}
+      <ul className="log">{decisions.slice().reverse().map(d => <li key={d.hash}><b className={d.action}>{d.action}</b> {fmtHour(series.start + d.i * 3600000)} · {d.method} · {fmt(d.value, 1)} kWh · {d.by}{d.dbId ? <b className="approve"> · saved row #{d.dbId}</b> : <i> · browser only</i>}<span className="mono">{d.hash.slice(0, 12)}…</span></li>)}</ul></>}
   </>
 }
 function Seals() {
-  const seals = useApp(s => s.seals), outside = useApp(s => s.auditorCopy), st = useApp(s => s.ledgerState)
+  const seals = useApp(s => s.seals), outside = useApp(s => s.auditorCopy), st = useApp(s => s.ledgerState), src = useApp(s => s.auditorSource)
   return <>
-    <p className="small">At each month end the final fingerprint is sent outside the system — emailed to the principal and auditor and printed in the monthly report (simulated here). If anyone rebuilds the chain, these copies stop matching.</p>
+    <p className="small">At each month end the final fingerprint is kept <b>outside the browser</b>: {src === 'database' ? <>stored in the append-only database (row-locked)</> : <>in a separate copy (database offline)</>}, and in production also emailed to the principal and auditor and printed in the monthly report. If anyone rebuilds the chain, these copies stop matching.</p>
     <div className="seals">{outside.map((o, k) => { const cur = seals[k]; const ok = !cur || cur.hash === o.hash || st === 'unverified'
       return <div key={o.label} className={'seal ' + (ok ? '' : 'bad')}><b>{o.label}</b><span className="mono">{o.hash.slice(0, 10)}</span><i>{ok ? '✓' : '✕'}</i></div> })}</div>
   </>
@@ -291,20 +311,47 @@ function DataP() {
   const series = useApp(s => s.series), profile = useApp(s => s.profile), reports = useApp(s => s.reports), loadSeries = useApp(s => s.loadSeries)
   const setKwp = useApp(s => s.setKwp), setProfile = useApp(s => s.setProfile)
   const [files, setFiles] = useState<{ solar?: File; grid?: File; diesel?: File }>({})
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [saved, setSaved] = useState('')
+  const db = useApp(s => s.db), base = useApp(s => s.base)
+  const [uploads, setUploads] = useState<DbEvent[]>([])
+  useEffect(() => { if (db.status === 'online') api.events(profile.id, 'upload').then(setUploads).catch(() => {}) }, [db.status, profile.id, saved])
   if (!series) return null
   const count = (f: string) => series.solarFlag.filter(x => x === f).length
   const q = { M: count('M'), E: count('E'), X: count('X'), R: count('R') }
   const run = async () => {
+    setBusy(true); setErr(''); setSaved('')
+    try {
+      const texts: Partial<Record<'solar' | 'grid' | 'diesel', string>> = {}
+      for (const k of ['solar', 'grid', 'diesel'] as const) if (files[k]) texts[k] = await files[k]!.text()
+      if (!Object.keys(texts).length) throw new Error('Choose at least one file')
+      const batch = (await sha256(Object.values(texts).join('\n--\n'))).slice(0, 16)
+      const { s: ns, reps } = buildFromTexts(texts)
+      if (db.status === 'online') {
+        try {
+          for (const k of Object.keys(texts) as ('solar' | 'grid' | 'diesel')[]) await api.addFile(profile.id, k, files[k]!.name, texts[k]!, batch)
+          setSaved('Original files saved in the database (locked, with SHA-256 fingerprints).')
+        } catch { setSaved('Could not save files to the database — using them in the browser only.') }
+      }
+      await loadSeries(ns, reps, `${profile.id}|upload|${batch}`)
+    } catch (e: any) { setErr(e.message || String(e)) }
+    setBusy(false)
+  }
+  const buildFromTexts = (texts: Partial<Record<'solar' | 'grid' | 'diesel', string>>) => {
+    const reps = []; let sm, gm, dm
+    if (texts.solar) { const r = hourlyFromMeter(texts.solar, 'solar'); sm = r.map; reps.push(r.rep) }
+    if (texts.grid) { const r = hourlyFromMeter(texts.grid, 'grid'); gm = r.map; reps.push(r.rep) }
+    if (texts.diesel) { const r = dieselFromLog(texts.diesel); dm = r.kwh; reps.push(r.rep) }
+    return { s: applyUpload(seriesFromProfile(profile, base!), sm, gm, dm), reps }
+  }
+  const loadBatch = async (batch: string) => {
     setBusy(true); setErr('')
     try {
-      const reps = []
-      let sm, gm, dm
-      if (files.solar) { const r = hourlyFromMeter(await files.solar.text(), 'solar'); sm = r.map; reps.push(r.rep) }
-      if (files.grid) { const r = hourlyFromMeter(await files.grid.text(), 'grid'); gm = r.map; reps.push(r.rep) }
-      if (files.diesel) { const r = dieselFromLog(await files.diesel.text()); dm = r.kwh; reps.push(r.rep) }
-      if (!reps.length) throw new Error('Choose at least one file')
-      await loadSeries(applyUpload(series, sm, gm, dm), reps)
+      const evs = uploads.filter(e => e.payload.batch === batch)
+      const texts: Partial<Record<'solar' | 'grid' | 'diesel', string>> = {}
+      for (const e of evs) texts[e.payload.kind as 'solar'] = (await api.file(e.payload.file_id)).content
+      const { s: ns, reps } = buildFromTexts(texts)
+      await loadSeries(ns, reps, `${profile.id}|upload|${batch}`)
+      setSaved(`Loaded saved upload ${batch.slice(0, 8)} from the database.`)
     } catch (e: any) { setErr(e.message || String(e)) }
     setBusy(false)
   }
@@ -321,6 +368,13 @@ function DataP() {
       <button className="btn ghost" onClick={() => setProfile(profile.id)}>Back to demo data</button>
     </div>
     {err && <div className="status red">{err}</div>}
+    {saved && <div className="status green">{saved}</div>}
+    {uploads.length > 0 && <><h3>Saved uploads (database)</h3>
+      {[...new Set(uploads.map(e => e.payload.batch).filter(Boolean))].reverse().slice(0, 5).map(b => {
+        const fs = uploads.filter(e => e.payload.batch === b)
+        return <div className="reco" key={b}><div><b>{fs.map(e => e.payload.filename).join(' + ')}</b><small>{new Date(fs[0].created_at).toLocaleString('en-IN')} · row #{fs[0].id} · sha {fs[0].payload.sha256.slice(0, 10)}…</small></div>
+          <button className="btn ghost sm" onClick={() => loadBatch(b)} disabled={busy}>Load</button></div>
+      })}</>}
     <div className="pipeline">{['Validate types', 'Normalise units', 'Align to hours', 'Find gaps', 'Find duplicates', 'Check balance', 'Seal'].map(s => <span key={s}>{s}</span>)}</div>
     {reports.map(r => <div key={r.kind} className="small">✓ {r.kind}: {r.rows} rows → {r.hours} hours · {r.unit} · {r.note} · {r.duplicates} duplicates removed · {r.missing} missing hours flagged</div>)}
     <h3>Data quality · solar hours</h3>

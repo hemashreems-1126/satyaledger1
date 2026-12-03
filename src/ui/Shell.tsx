@@ -22,6 +22,7 @@ export function TopBar() {
       <div className="chips">
         <span className="pill hide-sm">Conceptual {profile.short} campus digital twin</span>
         <span className={'pill ' + (uploaded ? 'ok' : 'warn')}>{uploaded ? 'Uploaded meter data' : 'Estimated + demo data'}</span>
+        <DbChip />
         <label className="sel"><span className="sr">Campus</span>
           <select value={profile.id} onChange={e => { setProfile(e.target.value); open(null) }} aria-label="Choose campus">
             {PROFILES.map(p => <option key={p.id} value={p.id}>{p.short} · {p.kwp} kWp</option>)}
@@ -31,6 +32,14 @@ export function TopBar() {
       </div>
     </header>
   )
+}
+
+function DbChip() {
+  const db = useApp(s => s.db), open = useApp(s => s.open)
+  const label = db.status === 'online' ? `Database · ${db.health?.database === 'postgres' ? 'PostgreSQL' : 'SQLite'} · ${db.health?.events ?? 0} sealed rows`
+    : db.status === 'waking' ? 'Database waking up…' : db.status === 'connecting' ? 'Connecting database…' : 'Browser-only mode'
+  return <button className={'pill db ' + (db.status === 'online' ? 'ok' : db.status === 'offline' ? '' : 'warn')} onClick={() => open('ledger', 'ledger')} title={db.message || label}>
+    <i className={'dot ' + db.status} />{label}</button>
 }
 
 export function Kpis() {

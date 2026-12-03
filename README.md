@@ -2,9 +2,11 @@
 
 ## 🌐 Open the live website
 ### 👉 **[satyaledger.onrender.com](https://satyaledger.onrender.com)** — main link (Render)
-Backup: **[hemashreems-1126.github.io/satyaledger1](https://hemashreems-1126.github.io/satyaledger1/)** (GitHub Pages)
+Database API: [satyaledger-api.onrender.com/api/health](https://satyaledger-api.onrender.com/api/health) · Backup site: [hemashreems-1126.github.io/satyaledger1](https://hemashreems-1126.github.io/satyaledger1/)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/hemashreems-1126/satyaledger1)
+
+> The free database server sleeps when idle — open the website ~1 minute before a demo; the top bar shows **Database · PostgreSQL · N sealed rows** when connected.
 
 **Team ECOLITH · Vidyavardhaka College of Engineering (VVCE), Mysuru · SustainIQ 2026 · CE-05 Campus Carbon Ledger**
 
@@ -18,14 +20,37 @@ npm test           # 11 checks: energy balance, CO2 formulas, outage, limits, ga
 npm run build      # production files in dist/
 ```
 
+## Architecture
+```
+Browser (React + Three.js)            Render web service (FastAPI)          Render PostgreSQL
+ hourly ledger, SHA-256 per hour  ──►  /api/events  /api/files  /api/verify ──► events, files tables
+ Approve / Reject, uploads, seals ◄──  /api/try-edit (demo: DB refuses)        INSERT only — UPDATE/DELETE
+                                                                               blocked by triggers;
+                                                                               each row = sha256(prev + row)
+```
+- **What is saved:** every Approve / Reject click, every uploaded meter file (original text + SHA-256), every monthly seal.
+- **After a refresh** the website reloads the decisions and seals from the database.
+- **Outside seal:** the month-end fingerprints are stored in the locked database, so a chain rebuilt inside the browser no longer matches.
+- **Locked rows:** the database itself refuses edits (`LOCKED: events rows cannot be changed`). Even if triggers were removed, `/api/verify` finds the changed row through the hash chain.
+- **Offline:** if the API is unreachable, the site keeps working in browser-only mode and says so.
+
+### Run the backend locally
+```bash
+cd server
+pip install -r requirements.txt
+uvicorn app:app --port 8000      # SQLite file server/satyaledger.db
+python -m pytest -q tests        # 5 checks: chain, locked rows, raw-tamper detection, files, bad input
+```
+The website on `localhost` talks to `http://localhost:8000` automatically.
+
 ## Deploy on Render (main website)
-1. Click the **Deploy to Render** button above and sign in with GitHub.
-2. Render reads `render.yaml` (static site: `npm install && npm run build`, publish `dist`). Click **Apply / Deploy Blueprint**.
+1. Click **Deploy to Render** above and sign in with GitHub.
+2. Render reads `render.yaml`: static site + FastAPI web service + free PostgreSQL. Click **Deploy Blueprint**.
 3. Every push to `main` redeploys automatically.
 
 ## Publish on GitHub Pages (backup)
 1. In VS Code: **Source Control → Publish to GitHub → public repository `satyaledger`**.
-2. On GitHub: **Settings → Pages → Source: GitHub Actions**.
+2. On GitHub: **Settings → Pages → Source: GitHub Actions**, then **Actions → Deploy backup site → Run workflow**.
 3. Every push to `main` builds and deploys automatically (`.github/workflows/deploy.yml`).
    Link: `https://<your-github-username>.github.io/satyaledger/`
 
@@ -37,7 +62,7 @@ npm run build      # production files in dist/
 | Grid | Daily smart limit = usual weekday use − 10 %. 80 % alert, 100 % relay signal to non-essential loads only. Yearly CO₂ cap. |
 | Diesel | Old vs new generator: kWh, litres, hours, L/kWh, CO₂. "Run new first" saving. Configurable load curve. |
 | Surplus | Allocate noon surplus (pumps, washing, water heating, EV, chilled-water). Why no seasonal battery. |
-| Ledger | SHA-256 hash chain of every hour, click a record for its calculation and provenance. Tamper demo, attacker-rebuild demo caught by the monthly seal kept outside. Approve / Reject only gap review (3 AI tries → honest range). |
+| Ledger | Saved in a locked PostgreSQL database. SHA-256 hash chain of every hour, click a record for its calculation and provenance. Tamper demo, attacker-rebuild demo caught by the monthly seal kept outside. Approve / Reject only gap review (3 AI tries → honest range). |
 | Data | Upload CSV meter files (any interval; kWh, kW or running totals; many inverters; DG run log). MEASURED / ESTIMATED / MISSING / RANGE labels. CSV templates. |
 | Plan | Efficiency, load shifting, extra solar, new-DG-first → before/after CO₂ and ₹, recommendation cards. |
 | Live demo | 7 guided, skippable steps. |
@@ -59,4 +84,4 @@ Diesel CO₂ = litres × 2.68 kg. Grid CO₂ = kWh × hourly factor. Solar = 0 a
 A hash proves a record was not changed after sealing; it does not prove the meter was accurate.
 
 ## Stack
-React 18 · TypeScript · Vite · Three.js · React Three Fiber · Drei · Framer Motion · Zustand · Web Crypto SHA-256.
+React 18 · TypeScript · Vite · Three.js · React Three Fiber · Drei · Framer Motion · Zustand · Web Crypto SHA-256 · FastAPI · PostgreSQL (SQLite locally).
